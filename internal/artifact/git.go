@@ -64,6 +64,17 @@ func Bundle(ctx context.Context, repo string, t api.Task) (api.Input, error) {
 	if _, e := Git(ctx, repo, "merge-base", "--is-ancestor", t.Commit, "refs/heads/main"); e != nil {
 		return in, bad
 	}
+	return Snapshot(ctx, repo, t)
+}
+
+// Snapshot reads tracked blobs at an immutable revision. The broker must use
+// Bundle to check reachability before calling this on behalf of a requester.
+func Snapshot(ctx context.Context, repo string, t api.Task) (api.Input, error) {
+	in := api.Input{Task: t}
+	bad := fmt.Errorf("invalid scope or unsafe content (live files must total at most 64 KiB)")
+	if !Valid(t) {
+		return in, bad
+	}
 	tree, e := Git(ctx, repo, "ls-tree", "-rlz", t.Commit)
 	if e != nil {
 		return in, bad

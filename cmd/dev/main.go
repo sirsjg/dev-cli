@@ -5,6 +5,7 @@ import (
 	"context"
 	"devpool/internal/api"
 	"devpool/internal/artifact"
+	"devpool/internal/chat"
 	"devpool/internal/runner"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ const help = `dev agents · local prototype
   login | logout | doctor [--provider NAME]  DEV_USER defaults to alice
   allowance --provider codex|claude [--json]  Read local limits
   claude                                    Start Claude with session status line
+  code [--worker NAME] [--provider NAME] [--path PATH] [--mode review|patch]
   status [--watch] [--json]
   share [--provider fake|codex|claude] [--for 2h] [--daily-minutes 120] [--delay 1s]
         Live profiles require --use-local-login --jobs N [--reserve-pct 20]
@@ -71,6 +73,10 @@ func run(ctx context.Context, args []string) error {
 	}
 	cmd, args := args[1], args[2:]
 	switch cmd {
+	case "code":
+		if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
+			return chat.Run(ctx, api.Client{}, args)
+		}
 	case "claude", "claude-statusline":
 		if len(args) > 0 {
 			return exit(2)
@@ -114,6 +120,8 @@ func run(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	invalid := fmt.Errorf("invalid arguments\n%s", help)
 	switch cmd {
+	case "code":
+		return chat.Run(ctx, c, args)
 	case "login":
 		if len(args) != 0 {
 			return invalid

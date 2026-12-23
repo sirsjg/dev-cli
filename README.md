@@ -8,6 +8,41 @@ Developer Agent Pool lets you send a code review or patch request to a teammateâ
 
 **Try it offline** with `make demo`, or run `make play` to explore the roster and submit jobs yourself. Both use a temporary repository and a simulated worker. For two computers, follow [Share between people](#share-between-people). This prototype is intended for trusted participants and synthetic data.
 
+## Interactive terminal
+
+Run **`make code`** to try the interface in a disposable project with a fake worker. You don't need a provider account or an existing pool. Choose Bob, press Enter on the fixture, then ask about TODOs. Press Tab to switch to Patch mode and request a change. Exit with `/exit`. This demo deletes its temporary files on exit.
+
+For your own session, build with `make build`, log in to a configured pool, and open a terminal in a clean checkout of its approved repository.
+
+```sh
+dev agents code
+```
+
+1. **Pick a worker.** Use the arrow keys and Enter. The roster refreshes every five seconds. The selected worker determines the provider. You can change workers mid-session.
+2. **Pick files.** Type to filter tracked files in the current folder and its subdirectories. Press Enter for one file, or mark several with Space, then press Enter. Ctrl+U clears the filter and marks.
+3. **Ask a question.** Press Enter to preview the request, then Y to submit or Esc to edit it. Use PgUp and PgDn to scroll. Esc or Ctrl+C during a job requests cancellation. You see job progress followed by the full response.
+4. **Propose an edit.** Press Tab to switch from Review to Patch. Inspect the diff and press A, then Y to apply locally, or Esc to return to chat. Changes stay unstaged. Use `/undo` and confirm to reverse an unchanged edit within the same session.
+
+| Command | Action |
+| --- | --- |
+| `/workers` or `/switch` | Choose a worker and its provider |
+| `/files` or `/path pkg/file.go` | Change the selected files |
+| `/status` | Show the current selection and worker availability |
+| `/review` or `/patch` | Change modes, optionally followed by a prompt |
+| `/diff`, `/apply`, `/undo` | Inspect or confirm a local change |
+| `/clear` | Clear conversation and pending proposal |
+| `/help`, `/exit` | Show shortcuts or close the session |
+
+You can preselect a worker, provider, mode, timeout or paths. A final quoted prompt fills the input for review.
+
+```sh
+dev agents code --worker bob --path internal/orders --mode patch
+```
+
+**What gets sent.** Each confirmed turn creates one job. The client includes up to six recent complete exchanges within the 16 KiB prompt limit. It keeps the conversation in memory and resets it when you switch worker, provider or files. The broker still retains individual job results. The worker receives the selected files from the approved commit. A live turn can consume subscription allowance or incur charges.
+
+**Workspace limits.** Use tracked files from a revision reachable on the broker's main branch. Live files may total up to 64 KiB. The interface checks the patch against the same revision and refuses to overwrite new edits. After applying, undo before sending another turn or commit the change, update the broker's approved copy and reopen the interface. It does not execute shell commands or tests, stream individual model tokens or resume conversations after exit.
+
 ## Try a subscription-backed worker
 
 The worker invokes its installed CLI using its normal login. It sends the selected files and prompt to that provider. A live run can use subscription allowance or incur charges. Check account settings and use synthetic inputs. The default demo and tests stay offline.
@@ -84,7 +119,7 @@ Review returns a summary. Patch accepts one exact replacement of a unique newlin
 
 ## Try it offline
 
-Use Go 1.25+, Git, Make and a POSIX shell on macOS or Linux. The module uses only the standard library.
+Use Go 1.25+, Git, Make and a POSIX shell on macOS or Linux. The first build fetches the pinned Go dependencies for Bubble Tea and Lip Gloss.
 
 ```sh
 make demo
@@ -122,7 +157,7 @@ Exit codes for `run --wait` are 0 for success, 1 for failure or loss, 2 for inva
 
 ## Run independently
 
-Build with `make build`. Use a **synthetic** repository with a main branch. Start `bin/poold --repo /absolute/path/to/approved.git` against a local bare copy. The broker maps it to the fixed ID `orders-api`. The requester needs a clean checkout containing a commit reachable from that copy's main branch. Only the broker reads file contents for jobs. The CLI sends the revision and selected paths.
+Build with `make build`. Use a **synthetic** repository with a main branch. Start `bin/poold --repo /absolute/path/to/approved.git` against a local bare copy. The broker maps it to the fixed ID `orders-api`. The requester needs a clean checkout containing a commit reachable from that copy's main branch. The interactive client checks the selected local Git blobs for verification. It submits the prompt, revision and selected paths. The broker builds the worker input from its approved copy.
 
 For a custom roster, start the broker with `poold --repo /path/to/approved.git --port 8765 --owners laptop,desktop`. This replaces the demo roster for this broker. Use unique lowercase names of up to 32 characters, starting with a letter and continuing with letters, digits, underscores or hyphens. Each machine sets its matching `DEV_USER`, receives only its own new `.config` file and runs `dev agents login`. Restarting the broker invalidates previous logins and clears in-memory jobs. A requester can appear offline in the roster while logged in because the status tracks worker sharing.
 
@@ -131,6 +166,7 @@ For the default demo on one host, all processes must share one private state dir
 ## Design and boundaries
 
 - `internal/api` defines JSON types and the HTTP client. `cmd/dev`, `cmd/agent-worker` and `cmd/poold` are the entry points.
+- `internal/chat` implements the Bubble Tea interface, scoped conversation, job events and patch review.
 - `internal/pool` implements a mutex-protected in-memory job store, scheduler, session budgets, events, lease fencing and HTTP routes. Jobs queue for 15 minutes. The broker reserves full timeout seconds, reoffers unaccepted work up to three times and never retries started work. Unknown worker loss consumes the reservation.
 - `internal/artifact` selects tracked files and rejects unsafe paths, links, non-text content and common secret patterns. The scan is heuristic. The broker verifies the exact deterministic result and checks patches with Git in a temporary directory before publishing. The CLI checks the result digest and base.
 - `internal/runner` contains the fake and live adapters and outbound polling worker. Its simulated delay supports cancellation and lease testing.

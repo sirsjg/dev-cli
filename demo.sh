@@ -49,10 +49,18 @@ if [ "${1:-}" = "--live" ]; then
   echo 'One job complete. Worker stopped. Original checkout clean.'
   exit 0
 fi
-DEV_USER=bob agent-worker --provider fake --for 2h --daily-minutes 120 &
+if [ "${1:-}" = "--code" ]; then
+  DEV_USER=bob agent-worker --provider fake --for 2h --daily-minutes 120 > "$root/worker.log" 2>&1 &
+else
+  DEV_USER=bob agent-worker --provider fake --for 2h --daily-minutes 120 &
+fi
 worker=$!
 for i in $(seq 1 50); do dev agents status | grep -q Sharing && break; sleep .1; done
 dev agents status
+if [ "${1:-}" = "--code" ]; then
+  dev agents code
+  exit 0
+fi
 if [ "${1:-}" = "--play" ]; then
   trap 'exit 0' INT TERM
   cat <<END

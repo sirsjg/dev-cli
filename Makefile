@@ -12,3 +12,7 @@ play: build
 .PHONY: test-adapters
 test-adapters: build
 	./test-adapters.sh
+
+.PHONY: code
+code: build
+	./demo.sh --code
