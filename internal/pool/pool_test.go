@@ -341,3 +341,58 @@ func TestCustomRoster(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalProjects(t *testing.T) {
+	t.Setenv("DEV_USER", "alice")
+	t.Setenv("POOL_HOME", t.TempDir())
+	f := setup(t)
+	ctx := t.Context()
+	makeProject := func(name string) (string, string) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "fixture"), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git := func(args ...string) string {
+			out, err := artifact.Git(ctx, dir, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		git("init", "-b", "main")
+		git("add", "fixture")
+		git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", name)
+		return git("rev-parse", "--show-toplevel"), git("rev-parse", "HEAD")
+	}
+	f.s.Repo, _ = makeProject("default")
+	root, head := makeProject("second")
+	ts := httptest.NewServer(f.s)
+	defer ts.Close()
+	c := api.Client{URL: ts.URL, Token: "request", Key: "project"}
+	if ok, err := artifact.CheckProject(ctx, c, artifact.DefaultProject, head); ok || err == nil {
+		t.Fatal("unexpected default access")
+	}
+	id, err := artifact.ApproveProject(ctx, c, root, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := artifact.CurrentProject(root); err != nil || got != id {
+		t.Fatal(got, err)
+	}
+	task := api.Task{Repo: id, Commit: head, Paths: []string{"fixture"}, Mode: "review", Provider: "fake", Prompt: "test", Timeout: 60}
+	other := api.Client{URL: ts.URL, Token: "worker", Key: "other"}
+	if err = other.Call(ctx, "POST", "jobs", task, nil); err == nil || !strings.Contains(err.Error(), "not approved") {
+		t.Fatal(err)
+	}
+	var job api.Job
+	if err = c.Call(ctx, "POST", "jobs", task, &job); err != nil || job.ID == "" {
+		t.Fatal(job, err)
+	}
+	if err = artifact.ForgetProject(root); err != nil {
+		t.Fatal(err)
+	}
+	c.Key = "after"
+	if err = c.Call(ctx, "POST", "jobs", task, nil); err == nil || !strings.Contains(err.Error(), "not approved") {
+		t.Fatal(err)
+	}
+}

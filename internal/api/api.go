@@ -28,6 +28,7 @@ func Hash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func Digest(v any) string { b, _ := json.Marshal(v); return Hash(b) }
 
 type Revision struct {
+	Repo   string `json:"repo,omitempty"`
 	Commit string `json:"commit"`
 }
 

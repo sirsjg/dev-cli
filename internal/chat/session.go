@@ -20,10 +20,10 @@ import (
 )
 
 type workspace struct {
-	root, branch, head, prefix string
-	files                      []string
-	blobs                      map[string]blob
-	excluded                   int
+	root, branch, head, prefix, project string
+	files                               []string
+	blobs                               map[string]blob
+	excluded                            int
 }
 
 func openWorkspace(ctx context.Context, dir string) (workspace, error) {
@@ -33,6 +33,10 @@ func openWorkspace(ctx context.Context, dir string) (workspace, error) {
 		return w, errors.New("open a Git checkout to use agents code")
 	}
 	w.root = root
+	w.project, e = artifact.CurrentProject(root)
+	if e != nil {
+		return w, e
+	}
 	w.prefix, _ = artifact.Git(ctx, dir, "rev-parse", "--show-prefix")
 	w.branch, _ = artifact.Git(ctx, dir, "rev-parse", "--abbrev-ref", "HEAD")
 	w.head, e = artifact.Git(ctx, dir, "rev-parse", "HEAD")

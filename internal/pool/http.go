@@ -127,7 +127,16 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		s.mu.Unlock()
-		e := artifact.CheckRevision(ctx, s.Repo, revision.Commit)
+		if revision.Repo == "" {
+			revision.Repo = artifact.DefaultProject
+		}
+		root, e := artifact.ProjectRoot(ctx, owner, revision.Repo, s.Repo)
+		if e == nil {
+			e = artifact.CheckRevision(ctx, root, revision.Commit)
+			if e != nil && revision.Repo == artifact.DefaultProject {
+				e = api.Check(false, 409, e.Error()+". For a different checkout on the broker host, run dev agents code there to review local approval")
+			}
+		}
 		s.mu.Lock()
 		if "Bearer "+s.Tokens[owner] != auth {
 			return nil, api.Check(false, 401, "session ended")
@@ -151,7 +160,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
 		s.mu.Unlock()
-		in, e := artifact.Bundle(ctx, s.Repo, t)
+		root, e := artifact.ProjectRoot(ctx, owner, t.Repo, s.Repo)
+		var in api.Input
+		if e == nil {
+			in, e = artifact.Bundle(ctx, root, t)
+		}
 		s.mu.Lock()
 		if e != nil {
 			return nil, e

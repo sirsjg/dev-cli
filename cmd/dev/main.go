@@ -26,6 +26,7 @@ const help = `dev agents · local prototype
   allowance --provider codex|claude [--json]  Read local limits
   claude                                    Start Claude with session status line
   code [--worker NAME] [--provider NAME] [--path PATH] [--mode review|patch]
+  forget-project                           Revoke local checkout approval
   status [--watch] [--json]
   share [--provider fake|codex|claude] [--for 2h] [--daily-minutes 120] [--delay 1s]
         Live profiles require --use-local-login --jobs N [--reserve-pct 20]
@@ -110,6 +111,20 @@ func run(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
+	if cmd == "forget-project" {
+		if len(args) != 0 || !api.ValidOwner(api.Owner()) {
+			return errors.New("expected a valid DEV_USER and no arguments")
+		}
+		root, err := artifact.Git(ctx, ".", "rev-parse", "--show-toplevel")
+		if err != nil {
+			return err
+		}
+		if err = artifact.ForgetProject(root); err != nil {
+			return err
+		}
+		fmt.Println("Local project approval removed")
+		return nil
+	}
 	if cmd == "share" {
 		return runner.Share(ctx, args)
 	}
@@ -157,7 +172,15 @@ func run(ctx context.Context, args []string) error {
 			if cmd == "doctor" {
 				fmt.Println("OK  Local broker and pool login ·", api.Owner())
 				if head, err := artifact.Git(ctx, ".", "rev-parse", "--verify", "HEAD"); err == nil {
-					checked, err := artifact.Preflight(ctx, c, head)
+					root, err := artifact.Git(ctx, ".", "rev-parse", "--show-toplevel")
+					if err != nil {
+						return err
+					}
+					id, err := artifact.CurrentProject(root)
+					if err != nil {
+						return err
+					}
+					checked, err := artifact.CheckProject(ctx, c, id, head)
 					if err != nil {
 						return err
 					}
@@ -263,7 +286,7 @@ func display(rows []api.Status) {
 
 func submit(ctx context.Context, c api.Client, args []string) error {
 	f := flag.NewFlagSet("run", flag.ContinueOnError)
-	t := api.Task{Repo: "orders-api"}
+	var t api.Task
 	f.StringVar(&t.Provider, "provider", "fake", "fake, codex or claude")
 	f.StringVar(&t.Worker, "worker", "", "named owner")
 	f.StringVar(&t.Mode, "mode", "review", "review or patch")
@@ -281,14 +304,26 @@ func submit(ctx context.Context, c api.Client, args []string) error {
 	if e != nil || clean != "" {
 		return fmt.Errorf("run from a clean Git checkout")
 	}
+	root, e := artifact.Git(ctx, ".", "rev-parse", "--show-toplevel")
+	if e != nil {
+		return e
+	}
+	t.Repo, e = artifact.CurrentProject(root)
+	if e != nil {
+		return e
+	}
 	t.Commit, e = artifact.Git(ctx, ".", "rev-parse", "HEAD")
 	if e != nil || !artifact.Valid(t) {
 		return fmt.Errorf("invalid input · check --path, prompt, worker, timeout and provider")
 	}
-	if _, e = artifact.Preflight(ctx, c, t.Commit); e != nil {
+	if _, e = artifact.CheckProject(ctx, c, t.Repo, t.Commit); e != nil {
 		return e
 	}
-	fmt.Printf("%s @ %.12s · %s %s · %s · %s\n", t.Repo, t.Commit, t.Provider, t.Mode, strings.Join(t.Paths, ", "), *d)
+	label := t.Repo
+	if label != artifact.DefaultProject {
+		label = strconv.Quote(filepath.Base(root))
+	}
+	fmt.Printf("%s @ %.12s · %s %s · %s · %s\n", label, t.Commit, t.Provider, t.Mode, strings.Join(t.Paths, ", "), *d)
 	if !*yes {
 		info, _ := os.Stdin.Stat()
 		if info.Mode()&os.ModeCharDevice == 0 {

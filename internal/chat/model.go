@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"bufio"
 	"context"
 	"devpool/internal/api"
 	"devpool/internal/artifact"
@@ -8,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -82,8 +84,24 @@ func Run(ctx context.Context, c api.Client, args []string) error {
 	if e != nil {
 		return e
 	}
-	if _, e = artifact.Preflight(ctx, c, w.head); e != nil {
-		return fmt.Errorf("%s · %w", safe(w.root), e)
+	if _, e = artifact.CheckProject(ctx, c, w.project, w.head); e != nil {
+		var failure *api.Error
+		_, lockErr := os.Stat(filepath.Join(api.Dir(), "pool.lock"))
+		if w.project != artifact.DefaultProject || !errors.As(e, &failure) || failure.Code != 409 || lockErr != nil {
+			return fmt.Errorf("%s · %w", safe(w.root), e)
+		}
+		if err := artifact.CheckRevision(ctx, w.root, w.head); err != nil {
+			return fmt.Errorf("local checkout must contain HEAD on main before approval: %w", err)
+		}
+		fmt.Printf("New local project · %q\nAllow the broker to read this checkout’s main history, including future commits, for %s? Selected text can go to a worker and provider when you submit a job.\nApprove [y/N] ", w.root, api.Owner())
+		answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil || !strings.EqualFold(strings.TrimSpace(answer), "y") {
+			return errors.New("project not approved")
+		}
+		w.project, e = artifact.ApproveProject(ctx, c, w.root, w.head)
+		if e != nil {
+			return e
+		}
 	}
 	paths, e := w.resolve(scopes)
 	if e != nil {
@@ -612,7 +630,7 @@ func (m *model) send() tea.Cmd {
 	m.cancel = cancel
 	events := make(chan tea.Msg, 8)
 	m.events = events
-	t := api.Task{Repo: "orders-api", Commit: m.work.head, Paths: m.paths, Worker: m.worker, Mode: m.mode, Provider: m.provider, Prompt: prompt(m.history, m.question), Timeout: m.timeout}
+	t := api.Task{Repo: m.work.project, Commit: m.work.head, Paths: m.paths, Worker: m.worker, Mode: m.mode, Provider: m.provider, Prompt: prompt(m.history, m.question), Timeout: m.timeout}
 	c, w, batches := m.client, m.work, m.plan.batches
 	return tea.Batch(animate(), func() tea.Msg {
 		go func() {

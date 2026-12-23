@@ -14,10 +14,21 @@ import (
 // point the local client at the same mirror for an advisory read-only check.
 // Neither path replaces the broker's checks during submission.
 func Preflight(ctx context.Context, c api.Client, commit string) (bool, error) {
-	err := c.Call(ctx, "POST", "revisions/check", api.Revision{Commit: commit}, nil)
+	return CheckProject(ctx, c, DefaultProject, commit)
+}
+
+func CheckProject(ctx context.Context, c api.Client, id, commit string) (bool, error) {
+	rev := api.Revision{Commit: commit}
+	if id != DefaultProject {
+		rev.Repo = id
+	}
+	err := c.Call(ctx, "POST", "revisions/check", rev, nil)
 	var failure *api.Error
 	if !errors.As(err, &failure) || failure.Code != 404 {
 		return err == nil, err
+	}
+	if id != DefaultProject {
+		return false, errors.New("restart poold with the updated binary to use additional projects")
 	}
 	b, e := os.ReadFile(api.Path("mirror"))
 	if os.IsNotExist(e) {
@@ -31,7 +42,7 @@ func Preflight(ctx context.Context, c api.Client, commit string) (bool, error) {
 		return false, fmt.Errorf("local mirror path must be absolute")
 	}
 	if e = CheckRevision(ctx, mirror, commit); e != nil {
-		return false, e
+		return false, fmt.Errorf("%w. This running broker only supports one repository. Restart the updated poold for local project approval", e)
 	}
 	return true, nil
 }
