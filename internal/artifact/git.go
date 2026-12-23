@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
+
 	"strings"
 	"unicode/utf8"
 )
@@ -41,7 +41,7 @@ func ValidPath(p string) bool {
 }
 
 func Valid(t api.Task) bool {
-	if t.Repo != "orders-api" || !sha.MatchString(t.Commit) || !api.Provider(t.Provider) || t.Mode != "review" && t.Mode != "patch" || t.Timeout < 1 || t.Timeout > 600 || t.Worker != "" && !slices.Contains(api.Owners, t.Worker) || len(t.Paths) == 0 || len(t.Prompt) > 16384 || strings.TrimSpace(t.Prompt) == "" || secret.MatchString(t.Prompt) {
+	if t.Repo != "orders-api" || !sha.MatchString(t.Commit) || !api.Provider(t.Provider) || t.Mode != "review" && t.Mode != "patch" || t.Timeout < 1 || t.Timeout > 600 || t.Worker != "" && !api.ValidOwner(t.Worker) || len(t.Paths) == 0 || len(t.Prompt) > 16384 || strings.TrimSpace(t.Prompt) == "" || secret.MatchString(t.Prompt) {
 		return false
 	}
 	seen := map[string]bool{}

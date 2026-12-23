@@ -32,15 +32,19 @@ type job struct {
 }
 
 type Pool struct {
+	owners  []string
 	mu      sync.Mutex
 	Now     func() time.Time
 	workers map[string]*worker
 	jobs    []*job
 }
 
-func New(clock func() time.Time) *Pool {
-	p := &Pool{Now: clock, workers: map[string]*worker{}}
-	for _, name := range api.Owners {
+func New(clock func() time.Time, owners ...string) *Pool {
+	if len(owners) == 0 {
+		owners = api.DefaultOwners
+	}
+	p := &Pool{owners: slices.Clone(owners), Now: clock, workers: map[string]*worker{}}
+	for _, name := range p.owners {
 		p.workers[name] = &worker{owner: name, profile: "fake"}
 	}
 	return p
@@ -189,7 +193,7 @@ func (p *Pool) schedule(n time.Time) {
 		}
 		t := j.input.Task
 		var best *worker
-		for _, name := range api.Owners {
+		for _, name := range p.owners {
 			w := p.workers[name]
 			if t.Provider != "" && t.Provider != w.profile || t.Worker != "" && t.Worker != name || !w.fits(n, t.Timeout) {
 				continue

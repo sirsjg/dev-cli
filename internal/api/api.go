@@ -10,11 +10,16 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"time"
 )
 
-var Owners = []string{"alice", "bob", "carol", "dave", "eve", "frank", "grace"}
+var DefaultOwners = []string{"alice", "bob", "carol", "dave", "eve", "frank", "grace"}
+
+// Owner IDs are also used as file names on case-insensitive hosts.
+var ownerPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
+
+func ValidOwner(name string) bool { return ownerPattern.MatchString(name) }
 
 func ID() string { return rand.Text() }
 
@@ -181,10 +186,13 @@ type Config struct{ URL, Token string }
 
 func Connect(login bool) (Client, error) {
 	var c Client
-	if !slices.Contains(Owners, Owner()) {
-		return c, Check(false, 403, "unknown DEV_USER")
+	if !ValidOwner(Owner()) {
+		return c, Check(false, 403, "invalid DEV_USER (use a lowercase machine name)")
 	}
 	b, err := os.ReadFile(Path("config"))
+	if os.IsNotExist(err) {
+		return c, Check(false, 503, "missing pool configuration: "+Path("config"))
+	}
 	var cfg Config
 	if err != nil || json.Unmarshal(b, &cfg) != nil {
 		return c, Check(false, 503, "Pool unreachable — start poold")

@@ -235,7 +235,7 @@ func display(rows []api.Status) {
 		if r.State != "Offline" && r.Provider != "fake" {
 			plan = r.Allowance.String()
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", strings.ToUpper(r.Owner[:1])+r.Owner[1:], r.Provider, r.State, pct, jobs, plan, r.Reason)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Owner, r.Provider, r.State, pct, jobs, plan, r.Reason)
 		counts[r.State]++
 	}
 	w.Flush()

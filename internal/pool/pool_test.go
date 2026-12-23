@@ -305,3 +305,24 @@ func TestAllowanceHeartbeat(t *testing.T) {
 		t.Fatal("stale reading admitted")
 	}
 }
+
+func TestCustomRoster(t *testing.T) {
+	s := &Server{Pool: New(time.Now, "laptop", "desktop"), Tokens: map[string]string{"desktop": "request", "laptop": "worker"}}
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	ctx := context.Background()
+	c := api.Client{URL: ts.URL, Token: "request"}
+	var rows []api.Status
+	if e := c.Call(ctx, "GET", "workers", nil, &rows); e != nil || len(rows) != 2 || rows[0].Owner != "laptop" || rows[1].Owner != "desktop" {
+		t.Fatal(rows, e)
+	}
+	e := c.Call(ctx, "POST", "jobs", api.Task{Worker: "alice"}, nil)
+	if e == nil || e.Error() != "worker is not enrolled in this pool" {
+		t.Fatal(e)
+	}
+	for _, bad := range []string{"", "../abc", "Laptop", "a.config", "a/b", "a b"} {
+		if api.ValidOwner(bad) {
+			t.Fatal(bad)
+		}
+	}
+}

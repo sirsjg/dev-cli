@@ -115,7 +115,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, nil
 	case "GET workers":
 		var roster []api.Status
-		for _, name := range api.Owners {
+		for _, name := range s.owners {
 			roster = append(roster, s.workers[name].status(n))
 		}
 		return roster, nil
@@ -123,6 +123,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (any, error) {
 		var t api.Task
 		if e := decode(b, &t); e != nil {
 			return nil, e
+		}
+		if t.Worker != "" && s.workers[t.Worker] == nil {
+			return nil, api.Check(false, 400, "worker is not enrolled in this pool")
 		}
 		key := r.Header.Get("Idempotency-Key")
 		if len(key) == 0 || len(key) > 128 || !artifact.Valid(t) {

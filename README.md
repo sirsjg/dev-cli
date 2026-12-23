@@ -51,7 +51,7 @@ dev agents result JOB_ID --out ../review
 git apply --check ../review/change.diff
 ```
 
-Use `claude` on both ends for Claude Code. Omit `--worker` to select the longest-idle matching contributor. A developer can stop early with `dev agents unshare` or finish current work with `dev agents unshare --drain`. All seven enrolled identities can submit to any sharing worker. The broker operator is trusted. Each worker has a single active profile.
+Use `claude` on both ends for Claude Code. Omit `--worker` to select the longest-idle matching contributor. A developer can stop early with `dev agents unshare` or finish current work with `dev agents unshare --drain`. All enrolled identities can submit to any sharing worker. The broker operator is trusted. Each worker has a single active profile.
 
 ### Provider allowance
 
@@ -124,7 +124,9 @@ Exit codes for `run --wait` are 0 for success, 1 for failure or loss, 2 for inva
 
 Build with `make build`. Use a **synthetic** repository with a main branch. Start `bin/poold --repo /absolute/path/to/approved.git` against a local bare copy. The broker maps it to the fixed ID `orders-api`. The requester needs a clean checkout containing a commit reachable from that copy's main branch. Only the broker reads file contents for jobs. The CLI sends the revision and selected paths.
 
-All processes must share one private state directory (default `~/.devpool`, override with an absolute `POOL_HOME`). Run `dev agents login` per identity after each broker start. Set `DEV_USER` to alice (default), bob, carol, dave, eve, frank or grace. Sharing is off on restart.
+For a custom roster, start the broker with `poold --repo /path/to/approved.git --port 8765 --owners laptop,desktop`. This replaces the demo roster for this broker. Use unique lowercase names of up to 32 characters, starting with a letter and continuing with letters, digits, underscores or hyphens. Each machine sets its matching `DEV_USER`, receives only its own new `.config` file and runs `dev agents login`. Restarting the broker invalidates previous logins and clears in-memory jobs. A requester can appear offline in the roster while logged in because the status tracks worker sharing.
+
+For the default demo on one host, all processes must share one private state directory (default `~/.devpool`, override with an absolute `POOL_HOME`). Run `dev agents login` per identity after each broker start. Set `DEV_USER` to alice (default), bob, carol, dave, eve, frank or grace. Sharing is off on restart.
 
 ## Design and boundaries
 
