@@ -91,6 +91,14 @@ type Status struct {
 	Seen      *time.Time `json:"last_seen_at"`
 }
 
+// ProviderLabel also handles older brokers that default idle slots to fake.
+func (s Status) ProviderLabel() string {
+	if s.Provider == "" || (s.State == "Offline" && s.Reason == "no session") {
+		return "—"
+	}
+	return s.Provider
+}
+
 type Job struct {
 	ID      string    `json:"id"`
 	State   string    `json:"state"`

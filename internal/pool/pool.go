@@ -73,6 +73,7 @@ func (w *worker) status(n time.Time) api.Status {
 		s.Seen = &seen
 	}
 	if w.sid == "" {
+		s.Provider = ""
 		return s
 	}
 	if n.Sub(w.seen) >= 45*time.Second {

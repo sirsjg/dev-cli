@@ -190,9 +190,9 @@ func (m *model) picker(width, height int) string {
 				limits = r.Allowance.String()
 			}
 			if width < 62 {
-				options = append(options, fmt.Sprintf("%s · %s · %s", r.Owner, r.Provider, detail))
+				options = append(options, fmt.Sprintf("%s · %s · %s", r.Owner, r.ProviderLabel(), detail))
 			} else {
-				options = append(options, fmt.Sprintf("%-19s %-11s %-18s %s", r.Owner, r.Provider, detail, limits))
+				options = append(options, fmt.Sprintf("%-19s %-11s %-18s %s", r.Owner, r.ProviderLabel(), detail, limits))
 			}
 		}
 	} else {
@@ -243,6 +243,16 @@ func (m *model) footer() (info, entry, hint string) {
 	switch m.page {
 	case "workers":
 		info = "Only sharing workers can take a job."
+		allOffline := true
+		for _, row := range m.rows {
+			if row.State != "Offline" {
+				allOffline = false
+				break
+			}
+		}
+		if allOffline {
+			info = "All workers offline. Start sharing on a worker machine."
+		}
 		entry = accent.Render("↑ ↓") + "  Move    " + accent.Render("Enter") + "  Choose"
 		hint = "Live roster · refreshes every 5s     Esc  Back     Ctrl+C  Exit"
 	case "files":

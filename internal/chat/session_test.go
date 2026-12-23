@@ -210,3 +210,21 @@ func TestConversation(t *testing.T) {
 		t.Fatal("context survived switch")
 	}
 }
+
+func TestWorkerPickerInactiveProvider(t *testing.T) {
+	m := &model{page: "workers", rows: []api.Status{{Owner: "alice", State: "Offline", Provider: "fake", Reason: "no session"}}}
+	for _, width := range []int{55, 95} {
+		if got := m.picker(width, 7); strings.Contains(got, "fake") || !strings.Contains(got, "no session") {
+			t.Fatal(got)
+		}
+	}
+	info, _, _ := m.footer()
+	if !strings.Contains(info, "offline") {
+		t.Fatal(info)
+	}
+	m.rows[0].State = "Sharing"
+	m.rows[0].Reason = "ready"
+	if got := m.picker(95, 7); !strings.Contains(got, "fake") {
+		t.Fatal(got)
+	}
+}
