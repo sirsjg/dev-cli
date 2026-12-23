@@ -16,6 +16,12 @@ git init -q -b main orders
 cd orders
 mkdir -p internal/orders
 printf 'Orders fixture\nTODO handle empty orders\n' > internal/orders/fixture.txt
+if [ "${1:-}" = "--code" ]; then
+  mkdir -p internal/orders/testdata internal/shipping
+  printf 'Orders with no items should return an empty list.\n' > internal/orders/notes.txt
+  printf '[]\n' > internal/orders/testdata/empty.json
+  printf 'TODO calculate shipping\n' > internal/shipping/fixture.txt
+fi
 git add internal
 git -c user.name=Demo -c user.email=demo@example.invalid commit -qm fixture
 git clone -q --bare . ../approved.git

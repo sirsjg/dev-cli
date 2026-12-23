@@ -10,7 +10,7 @@ Developer Agent Pool lets you send a code review or patch request to a teammateâ
 
 ## Interactive terminal
 
-Run **`make code`** to try the interface in a disposable project with a fake worker. You don't need a provider account or an existing pool. Choose Bob, press Enter on the fixture, then ask about TODOs. Press Tab to switch to Patch mode and request a change. Exit with `/exit`. This demo deletes its temporary files on exit.
+Run **`make code`** to try the interface in a disposable project with a fake worker. You don't need a provider account or an existing pool. Choose Bob, press Enter on **Current folder**, then ask which files have TODOs. Press Tab to switch to Patch mode and request a change. Exit with `/exit`. This demo deletes its temporary files on exit.
 
 For your own session, build with `make build`, log in to a configured pool, and open a terminal in a clean checkout of its approved repository.
 
@@ -19,29 +19,36 @@ dev agents code
 ```
 
 1. **Pick a worker.** Use the arrow keys and Enter. The roster refreshes every five seconds. The selected worker determines the provider. You can change workers mid-session.
-2. **Pick files.** Type to filter tracked files in the current folder and its subdirectories. Press Enter for one file, or mark several with Space, then press Enter. Ctrl+U clears the filter and marks.
+2. **Pick a folder or files.** Press Enter on **Current folder** to include tracked files recursively, or choose a subfolder. Use Space to mark several items or unmark a child, then Enter to accept the selection. Type to filter the list. Selecting a folder includes its descendants even when the filter hides them. Ctrl+U clears the filter and marks.
 3. **Ask a question.** Press Enter to preview the request, then Y to submit or Esc to edit it. Use PgUp and PgDn to scroll. Esc or Ctrl+C during a job requests cancellation. You see job progress followed by the full response.
 4. **Propose an edit.** Press Tab to switch from Review to Patch. Inspect the diff and press A, then Y to apply locally, or Esc to return to chat. Changes stay unstaged. Use `/undo` and confirm to reverse an unchanged edit within the same session.
 
 | Command | Action |
 | --- | --- |
 | `/workers` or `/switch` | Choose a worker and its provider |
-| `/files` or `/path pkg/file.go` | Change the selected files |
+| `/files` or `/path pkg/file.go` | Change the selection |
+| `/folder .` or `/folder internal/orders` | Select the current folder or a subfolder recursively |
 | `/status` | Show the current selection and worker availability |
 | `/review` or `/patch` | Change modes, optionally followed by a prompt |
-| `/diff`, `/apply`, `/undo` | Inspect or confirm a local change |
+| `/diff`, `/apply`, `/undo` | Inspect, apply or reverse the combined patch |
+| `/discard` | Drop pending edits without changing local files |
 | `/clear` | Clear conversation and pending proposal |
 | `/help`, `/exit` | Show shortcuts or close the session |
 
 You can preselect a worker, provider, mode, timeout or paths. A final quoted prompt fills the input for review.
 
 ```sh
+dev agents code --path .
 dev agents code --worker bob --path internal/orders --mode patch
 ```
 
-**What gets sent.** Each confirmed turn creates one job. The client includes up to six recent complete exchanges within the 16 KiB prompt limit. It keeps the conversation in memory and resets it when you switch worker, provider or files. The broker still retains individual job results. The worker receives the selected files from the approved commit. A live turn can consume subscription allowance or incur charges.
+**Folder reviews.** The picker shows file counts and sizes before content checks. Unsupported paths and links are hidden and counted. The request preview lists excluded binaries, oversized files and possible secrets, plus the exact files in each job. A live review larger than 64 KiB splits into sequential jobs with the same prompt. Each job sees only its own files, consumes one job slot and has its own timeout. Confirm the job count before sending. If a job fails, later jobs stop and completed results remain in the conversation.
 
-**Workspace limits.** Use tracked files from a revision reachable on the broker's main branch. Live files may total up to 64 KiB. The interface checks the patch against the same revision and refuses to overwrite new edits. After applying, undo before sending another turn or commit the change, update the broker's approved copy and reopen the interface. It does not execute shell commands or tests, stream individual model tokens or resume conversations after exit.
+**Editing several files.** Keep the same folder selected. Ask for one file change per patch turn and press Esc after each preview to keep it pending. Each turn reads the original commit. A new proposal for the same path replaces its previous proposal. Use `/diff` to inspect the combined patch, then `/apply` to apply it together. The combined limit is 50 paths and 1 MiB of diff. Changing the selected paths or worker clears pending proposals. Undo checks every edited file first.
+
+**What gets sent.** The client includes up to six recent complete exchanges within the 16 KiB prompt limit. It keeps the conversation in memory and resets it when you switch worker, provider or files. The broker still retains individual job results. The worker receives the selected files from the approved commit. A live turn can consume subscription allowance or incur charges.
+
+**Workspace limits.** Use tracked files from a revision reachable on the broker's main branch. Select up to 2,000 supported files and 20 MiB per scan. Each live job accepts up to 64 KiB of source. A patch request must fit one job, so narrow the selection to a subfolder for large projects. The interface checks the patch against the same revision and refuses to overwrite new edits. After applying, undo before sending another turn or commit the change, update the broker's approved copy and reopen the interface. It does not execute shell commands or tests, stream individual model tokens or resume conversations after exit.
 
 ## Try a subscription-backed worker
 

@@ -22,6 +22,8 @@ import (
 type workspace struct {
 	root, branch, head, prefix string
 	files                      []string
+	blobs                      map[string]blob
+	excluded                   int
 }
 
 func openWorkspace(ctx context.Context, dir string) (workspace, error) {
@@ -37,15 +39,27 @@ func openWorkspace(ctx context.Context, dir string) (workspace, error) {
 	if e != nil || len(w.head) != 40 {
 		return w, errors.New("a committed Git revision is required")
 	}
-	tree, e := artifact.Git(ctx, dir, "ls-tree", "-rz", "--full-name", w.head, "--", ".")
+	tree, e := artifact.Git(ctx, dir, "ls-tree", "-rlz", "--full-name", w.head, "--", ".")
 	if e != nil {
 		return w, e
 	}
+	w.blobs = map[string]blob{}
 	for _, row := range strings.Split(tree, "\x00") {
 		meta, path, ok := strings.Cut(row, "\t")
-		if ok && strings.HasPrefix(meta, "100") && artifact.ValidPath(path) && strings.HasPrefix(path, w.prefix) {
-			w.files = append(w.files, path)
+		if !ok || !strings.HasPrefix(path, w.prefix) {
+			continue
 		}
+		fields := strings.Fields(meta)
+		if len(fields) != 4 || !strings.HasPrefix(fields[0], "100") || fields[1] != "blob" || !artifact.ValidPath(path) {
+			w.excluded++
+			continue
+		}
+		size, err := strconv.Atoi(fields[3])
+		if err != nil || size < 0 {
+			return w, errors.New("invalid Git blob size")
+		}
+		w.blobs[path] = blob{oid: fields[2], size: size}
+		w.files = append(w.files, path)
 	}
 	if len(w.files) == 0 {
 		return w, errors.New("no supported tracked files under this directory")
@@ -56,6 +70,12 @@ func openWorkspace(ctx context.Context, dir string) (workspace, error) {
 func (w workspace) resolve(scopes []string) ([]string, error) {
 	var paths []string
 	for _, scope := range scopes {
+		scope = strings.TrimSuffix(scope, "/")
+		if scope == "." {
+			paths = append(paths, w.files...)
+			continue
+		}
+		scope = strings.TrimPrefix(scope, "./")
 		if !artifact.ValidPath(scope) {
 			return nil, fmt.Errorf("invalid path %q", scope)
 		}
@@ -109,9 +129,10 @@ func prompt(history []exchange, question string) string {
 
 type progress struct{ ID, State string }
 type outcome struct {
-	job    api.Job
-	result api.Result
-	err    error
+	previous string
+	job      api.Job
+	result   api.Result
+	err      error
 }
 
 func roster(ctx context.Context, c api.Client) ([]api.Status, error) {
@@ -223,7 +244,10 @@ func runTurn(ctx context.Context, c api.Client, w workspace, t api.Task, notify 
 	return
 }
 
-type change struct {
+// Keep one verified proposal per path, all relative to the pinned HEAD.
+type change []fileChange
+
+type fileChange struct {
 	diff, path, before, after string
 }
 
@@ -232,7 +256,38 @@ func proposed(r api.Result) (change, error) {
 	if !ok || !artifact.ValidPath(path) || r.Digests[path] == "" {
 		return change{}, errors.New("Invalid patch target.")
 	}
-	return change{diff: r.Diff, path: path, before: r.Digests[path]}, nil
+	return change{{diff: r.Diff, path: path, before: r.Digests[path]}}, nil
+}
+
+func (c change) merge(next change) (change, error) {
+	combined := slices.Clone(c)
+	for _, item := range next {
+		i := slices.IndexFunc(combined, func(f fileChange) bool { return f.path == item.path })
+		if i >= 0 {
+			combined[i] = item
+		} else {
+			combined = append(combined, item)
+		}
+	}
+	if len(combined) > 50 || len(combined.diff()) > 1<<20 {
+		return c, errors.New("Combined patch exceeds 50 files or 1 MiB. Kept the previous proposal.")
+	}
+	return combined, nil
+}
+
+func (c change) label() string {
+	if len(c) == 1 {
+		return c[0].path
+	}
+	return fmt.Sprintf("%d files", len(c))
+}
+
+func (c change) diff() string {
+	var text strings.Builder
+	for _, file := range c {
+		text.WriteString(file.diff)
+	}
+	return text.String()
 }
 
 func (w workspace) fileHash(path string) (string, error) {
@@ -255,19 +310,24 @@ func (w workspace) edit(ctx context.Context, c change, undo bool) (change, error
 	if e := w.check(ctx, !undo); e != nil {
 		return c, e
 	}
-	want := c.before
+	diff := c.diff()
 	args := []string{"-c", "core.hooksPath=/dev/null", "apply", "--whitespace=nowarn"}
 	if undo {
-		want = c.after
 		args = append(args, "--reverse")
-		if _, e := artifact.Git(ctx, w.root, "diff", "--cached", "--quiet", "HEAD", "--", c.path); e != nil {
-			return c, errors.New("Cannot undo a staged edit.")
-		}
 	}
 	for _, check := range []bool{true, false} {
-		got, e := w.fileHash(c.path)
-		if e != nil || got != want {
-			return c, errors.New("File changed. Refusing to overwrite local edits.")
+		for _, file := range c {
+			want := file.before
+			if undo {
+				want = file.after
+				if _, e := artifact.Git(ctx, w.root, "diff", "--cached", "--quiet", "HEAD", "--", file.path); e != nil {
+					return c, fmt.Errorf("Cannot undo staged changes in %s.", file.path)
+				}
+			}
+			got, e := w.fileHash(file.path)
+			if e != nil || got != want {
+				return c, fmt.Errorf("%s changed. Refusing to overwrite local edits.", file.path)
+			}
 		}
 		flags := slices.Clone(args)
 		if check {
@@ -276,16 +336,19 @@ func (w workspace) edit(ctx context.Context, c change, undo bool) (change, error
 		cmd := exec.CommandContext(ctx, "git", append(flags, "-")...)
 		cmd.Dir = w.root
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
-		cmd.Stdin = strings.NewReader(c.diff)
+		cmd.Stdin = strings.NewReader(diff)
 		if cmd.Run() != nil {
 			return c, errors.New("Git could not apply the patch cleanly. Check git status.")
 		}
 	}
 	if !undo {
-		var e error
-		c.after, e = w.fileHash(c.path)
-		if e != nil {
-			return c, errors.New("Edit applied but unable to confirm file contents. Check git diff.")
+		c = slices.Clone(c)
+		for i, file := range c {
+			hash, e := w.fileHash(file.path)
+			if e != nil {
+				return c, errors.New("Edit applied but unable to confirm file contents. Check git diff.")
+			}
+			c[i].after = hash
 		}
 	}
 	return c, nil

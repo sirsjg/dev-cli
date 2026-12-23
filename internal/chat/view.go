@@ -13,16 +13,17 @@ import (
 )
 
 const helpText = `/workers   Pick a sharing worker or switch providers
-/files     Select tracked files    /path FILE…    Set paths directly
+/files     Select folders or files    /folder .    Current folder
+/path      Set one or more paths relative to this folder
 /status    Show scope and remaining plan allowance
 /review    Ask a question         /patch         Request an edit
 /diff      Inspect latest change  /apply         Confirm a local edit
-/undo      Reverse the last applied patch
+/undo      Reverse applied edits       /discard    Drop pending edits
 /clear     Forget the conversation and pending patch
 /exit      Leave this session
 
 Tab changes mode. Esc cancels active work. PgUp and PgDn scroll.
-Each turn is a separate job. Switching files or workers clears context.`
+A large review may use several jobs. Switching files or workers clears context.`
 
 func color(hex string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(hex)) }
 
@@ -37,6 +38,13 @@ var (
 	bold      = lipgloss.NewStyle().Bold(true)
 	rule      = color("#445267")
 )
+
+func fileCount(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
+}
 
 func (m *model) add(label, text string) {
 	m.transcript = append(m.transcript, line{safe(label), safe(text)})
@@ -59,14 +67,32 @@ func (m *model) reflow() {
 		if m.provider != "fake" {
 			lines = append(lines, warning.Render("The worker sends this prompt and selected files to "+m.provider+". Charges may apply."), "")
 		}
-		lines = append(lines, muted.Render("Files from "+m.work.head[:8]))
-		for _, path := range m.paths {
-			lines = append(lines, "  "+path)
+		if len(m.plan.batches) > 1 {
+			lines = append(lines, warning.Render(fmt.Sprintf("%d separate jobs · each sees only its own files.", len(m.plan.batches))), "")
+		}
+		if len(m.plan.excluded) > 0 {
+			lines = append(lines, warning.Render("Excluded from this request"))
+			for _, item := range m.plan.excluded {
+				lines = append(lines, "  "+item)
+			}
+			lines = append(lines, "")
+		}
+		for i, batch := range m.plan.batches {
+			lines = append(lines, muted.Render(fmt.Sprintf("Job %d · %s from %s", i+1, fileCount(len(batch)), m.work.head[:8])))
+			for _, path := range batch {
+				lines = append(lines, "  "+path)
+			}
 		}
 		lines = append(lines, "", muted.Render("Prompt"), safe(prompt(m.history, m.question)))
 	} else if m.page == "diff" && m.patch != nil {
-		lines = append(lines, bold.Render("Proposed change")+"  "+muted.Render(m.patch.path), "")
-		for _, s := range strings.Split(safe(m.patch.diff), "\n") {
+		lines = append(lines, bold.Render("Proposed change")+"  "+muted.Render(m.patch.label()), "")
+		if len(m.patch) > 1 {
+			for _, file := range m.patch {
+				lines = append(lines, "  "+file.path)
+			}
+			lines = append(lines, "")
+		}
+		for _, s := range strings.Split(safe(m.patch.diff()), "\n") {
 			switch {
 			case strings.HasPrefix(s, "+"):
 				s = accent.Render(s)
@@ -82,10 +108,13 @@ func (m *model) reflow() {
 	} else {
 		if len(m.transcript) == 0 {
 			lines = append(lines, bold.Render("What would you like to work on?"), "", muted.Render("Selected at "+m.work.head[:8]))
-			for _, p := range m.paths {
+			for _, p := range m.paths[:min(4, len(m.paths))] {
 				lines = append(lines, accent.Render("  › ")+p)
 			}
-			lines = append(lines, "", violet.Render("Review")+"   Ask a question or request findings.", accent.Render("Patch")+"    Propose a change, then inspect the diff.", "", muted.Render("Use Tab to change mode. Each message creates one job."))
+			if len(m.paths) > 4 {
+				lines = append(lines, muted.Render(fmt.Sprintf("    + %d more · /status to see all", len(m.paths)-4)))
+			}
+			lines = append(lines, "", violet.Render("Review")+"   Ask a question or request findings.", accent.Render("Patch")+"    Propose a change, then inspect the diff.", "", muted.Render("Tab changes mode. Preview files and job count before sending."))
 			if m.provider == "fake" {
 				lines = append(lines, warning.Render("Demo worker · review counts TODOs and patch replaces the first TODO."))
 			}
@@ -167,14 +196,25 @@ func (m *model) picker(width, height int) string {
 			}
 		}
 	} else {
-		title = "Choose files"
-		legend = fmt.Sprintf("Tracked files in this folder   ·   %d selected", len(m.marked))
-		for _, f := range m.filtered() {
+		title = "Choose folders and files"
+		legend = fmt.Sprintf("%d marked · folders include all descendants", len(m.marked))
+		if m.work.excluded > 0 {
+			legend += fmt.Sprintf(" · %d unsupported paths hidden", m.work.excluded)
+		}
+		for _, row := range m.filtered() {
 			box := "[ ]  "
-			if m.marked[f] {
+			n := m.markedCount(row)
+			if n == len(row.paths) {
 				box = "[✓]  "
+			} else if n > 0 {
+				box = "[-]  "
 			}
-			options = append(options, box+strings.TrimPrefix(f, m.work.prefix))
+			label := row.label
+			if row.folder {
+				suffix := fmt.Sprintf("  %s · %s", fileCount(len(row.paths)), sizeLabel(row.size))
+				label = ansi.Truncate(label, max(10, width-len(suffix)-9), "…") + suffix
+			}
+			options = append(options, box+label)
 		}
 	}
 	label := fmt.Sprintf("  %d / %d", min(len(options), m.index+1), len(options))
@@ -206,18 +246,21 @@ func (m *model) footer() (info, entry, hint string) {
 		entry = accent.Render("↑ ↓") + "  Move    " + accent.Render("Enter") + "  Choose"
 		hint = "Live roster · refreshes every 5s     Esc  Back     Ctrl+C  Exit"
 	case "files":
-		info = "Only selected files from the broker’s copy of HEAD go to the worker."
+		info = "Enter selects a folder or file. Space marks several. Type to filter."
 		entry = accent.Render("Filter  › ") + m.filter + "▏"
-		hint = "↑ ↓  Move    Space  Mark    Enter  Use selection    Ctrl+U  Reset    Esc  Back"
+		hint = "↑ ↓  Move    Space  Mark    Enter  Choose    Ctrl+U  Reset    Esc  Back"
 	default:
 		info = fmt.Sprintf("%d files  ·  %s  ·  %s", len(m.paths), strings.ToUpper(m.mode), m.state())
 		if len(m.paths) == 1 {
 			info = strings.ToUpper(m.mode) + "  ·  " + m.paths[0] + "  ·  " + m.state()
 		}
+		if len(m.patch) > 0 && !m.applied {
+			info = m.patch.label() + " pending  ·  " + info
+		}
 		entry = m.input.View()
 		hint = "Enter  Preview    Tab  Mode    /files    /workers    /help    /exit"
 		if m.page == "diff" {
-			entry = accent.Render("a  Apply patch")
+			entry = accent.Render("a  Apply patch") + "    " + muted.Render("Esc  Keep pending and return to chat")
 			if m.applied {
 				entry = warning.Render("u  Undo patch")
 			}
@@ -232,13 +275,16 @@ func (m *model) footer() (info, entry, hint string) {
 			hint = "Y  Confirm    N or Esc  Go back"
 			switch m.confirm {
 			case "send":
-				info = fmt.Sprintf("%s  ·  %s  ·  %s  ·  %d selected", strings.ToUpper(m.mode), m.worker, m.provider, len(m.paths))
+				info = fmt.Sprintf("%s · %s · %s · %d excluded", strings.ToUpper(m.mode), fileCount(m.plan.count), sizeLabel(m.plan.size), len(m.plan.excluded))
 				entry = warning.Render("Send this request?")
+				if n := len(m.plan.batches); n > 1 {
+					entry = warning.Render(fmt.Sprintf("Send %d separate review jobs?", n))
+				}
 				hint += "    PgUp / PgDn  Scroll"
 			case "apply":
-				entry = warning.Render("Apply this patch to the local working tree?")
+				entry = warning.Render("Apply edits to " + m.patch.label() + "?")
 			case "undo":
-				entry = warning.Render("Reverse this patch in the local working tree?")
+				entry = warning.Render("Reverse edits to " + m.patch.label() + "?")
 			}
 		}
 	}

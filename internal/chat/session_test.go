@@ -75,7 +75,7 @@ func TestApplyUndo(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if c.before == c.after || w.check(ctx, true) == nil {
+	if c[0].before == c[0].after || w.check(ctx, true) == nil {
 		t.Fatal("expected local change")
 	}
 	if _, e = w.edit(ctx, c, true); e != nil {
@@ -88,7 +88,7 @@ func TestApplyUndo(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	name := filepath.Join(w.root, c.path)
+	name := filepath.Join(w.root, c[0].path)
 	if e = os.WriteFile(name, []byte("someone else's work"), 0600); e != nil {
 		t.Fatal(e)
 	}
@@ -180,7 +180,8 @@ func TestConversation(t *testing.T) {
 		t.Fatal("unsafe terminal output")
 	}
 	rows := []api.Status{{Owner: "bob", State: "Sharing", Provider: "fake"}, {Owner: "carol", State: "Sharing", Provider: "codex"}}
-	m := newModel(t.Context(), api.Client{}, workspace{root: "example", head: strings.Repeat("a", 40), files: []string{"file.txt"}}, rows)
+	w, _ := fixture(t)
+	m := newModel(t.Context(), api.Client{}, w, rows)
 	m.index = 0
 	press := func(k rune) { m.Update(tea.KeyPressMsg{Code: k}) }
 	press(tea.KeyEnter)
@@ -189,7 +190,8 @@ func TestConversation(t *testing.T) {
 		t.Fatal(m.page, m.worker, m.paths)
 	}
 	m.history = h
-	m.command("/patch change the file")
+	cmd := m.command("/patch change the file")
+	m.Update(cmd())
 	if m.confirm != "send" || m.mode != "patch" || m.cancel != nil {
 		t.Fatal("missing confirmation")
 	}

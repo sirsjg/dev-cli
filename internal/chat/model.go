@@ -39,13 +39,16 @@ type model struct {
 	filter                       string
 	paths                        []string
 	marked                       map[string]bool
+	toggled                      bool
+	choices                      []choice
+	plan                         requestPlan
 	input                        textinput.Model
 	view                         viewport.Model
 	transcript                   []line
 	history                      []exchange
 	timeout                      int
 	confirm, question            string
-	patch                        *change
+	patch                        change
 	applied                      bool
 	events                       chan tea.Msg
 	cancel                       context.CancelFunc
@@ -61,7 +64,7 @@ func Run(ctx context.Context, c api.Client, args []string) error {
 	mode := f.String("mode", "review", "review or patch")
 	timeout := f.Duration("timeout", 5*time.Minute, "duration per turn")
 	var scopes []string
-	f.Func("path", "tracked path relative to this folder (repeatable)", func(s string) error { scopes = append(scopes, s); return nil })
+	f.Func("path", "file or folder relative to this folder, or . for all (repeatable)", func(s string) error { scopes = append(scopes, s); return nil })
 	if e := f.Parse(args); e != nil {
 		if errors.Is(e, flag.ErrHelp) {
 			return nil
@@ -177,6 +180,34 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.cancel != nil {
 			return m, animate()
 		}
+	case requestPlan:
+		stopped := m.phase == "cancelling"
+		m.cancel()
+		m.cancel = nil
+		m.phase = ""
+		if stopped {
+			return m, nil
+		}
+		if x.err != nil {
+			if len(x.excluded) > 0 {
+				m.add("Excluded", strings.Join(x.excluded, "\n"))
+			}
+			m.add("Error", x.err.Error())
+			return m, nil
+		}
+		for _, r := range m.rows {
+			if r.Owner == m.worker && r.Jobs != nil && *r.Jobs < len(x.batches) {
+				m.add("Error", fmt.Sprintf("Review needs %d jobs. %s has %d left. Narrow /files or switch workers.", len(x.batches), m.worker, *r.Jobs))
+				return m, nil
+			}
+		}
+		m.plan = x
+		m.confirm = "send"
+		m.reflow()
+	case partial:
+		m.add(m.provider, fmt.Sprintf("Part %d of %d\n%s", x.index, x.total, strings.TrimSpace(x.out.result.Summary)))
+		m.add("Job", x.out.job.ID)
+		return m, receive(m.events)
 	case progress:
 		if m.phase != "cancelling" {
 			m.phase = safe(x.State)
@@ -195,11 +226,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input.SetValue(m.question)
 		} else {
 			r := x.result
-			m.history = append(m.history, exchange{m.question, strings.TrimSpace(r.Summary)})
+			m.history = append(m.history, exchange{m.question, strings.TrimSpace(x.previous + r.Summary)})
 			if len(m.history) > 6 {
 				m.history = m.history[1:]
 			}
-			m.add(m.provider, strings.TrimSpace(r.Summary))
+			summary := strings.TrimSpace(r.Summary)
+			if n := len(m.plan.batches); n > 1 {
+				summary = fmt.Sprintf("Part %d of %d\n%s", n, n, summary)
+			}
+			m.add(m.provider, summary)
 			info := x.job.ID + "  ·  " + r.Tool
 			if r.Usage != nil {
 				info += fmt.Sprintf("  ·  %d in / %d out", r.Usage.Input, r.Usage.Output)
@@ -207,12 +242,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.add("Job", info)
 			if r.Diff != "" {
 				patch, err := proposed(r)
+				if err == nil && !m.applied {
+					patch, err = m.patch.merge(patch)
+				}
 				if err != nil {
 					m.add("Error", err.Error())
 				} else {
-					m.patch = &patch
+					m.patch = patch
 					m.applied = false
-					m.add("Patch", patch.path+"  ·  Tests not run. /diff to inspect, /apply to review and apply.")
+					m.add("Patch", patch.label()+"  ·  Tests not run. /diff to inspect, /apply to review and apply.")
 					m.openDiff()
 				}
 			}
@@ -333,19 +371,6 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *model) stop() { m.cancel(); m.phase = "cancelling" }
 
-func (m *model) filtered() []string {
-	if m.filter == "" {
-		return m.work.files
-	}
-	var files []string
-	for _, p := range m.work.files {
-		if strings.Contains(strings.ToLower(p), strings.ToLower(m.filter)) {
-			files = append(files, p)
-		}
-	}
-	return files
-}
-
 func (m *model) choose(k tea.KeyPressMsg) tea.Cmd {
 	files := m.filtered()
 	count := len(files)
@@ -379,10 +404,16 @@ func (m *model) choose(k tea.KeyPressMsg) tea.Cmd {
 			m.pickWorker()
 			return nil
 		}
-		if len(m.marked) == 0 && len(files) > 0 {
-			m.marked[files[m.index]] = true
+		if !m.toggled && len(files) == 0 {
+			m.notice = "No matching files."
+			return nil
+		}
+		if !m.toggled && len(files) > 0 {
+			m.marked = map[string]bool{}
+			m.toggle(files[m.index])
 		}
 		if len(m.marked) == 0 {
+			m.notice = "Choose a folder or file first."
 			return nil
 		}
 		var paths []string
@@ -398,12 +429,8 @@ func (m *model) choose(k tea.KeyPressMsg) tea.Cmd {
 		m.chat()
 	case "space", " ":
 		if m.page == "files" && len(files) > 0 {
-			p := files[m.index]
-			if m.marked[p] {
-				delete(m.marked, p)
-			} else {
-				m.marked[p] = true
-			}
+			m.toggle(files[m.index])
+			m.toggled = true
 		}
 	case "backspace":
 		if m.filter != "" {
@@ -412,6 +439,7 @@ func (m *model) choose(k tea.KeyPressMsg) tea.Cmd {
 			m.index = 0
 		}
 	case "ctrl+u":
+		m.toggled = false
 		m.index = 0
 		m.filter = ""
 		m.marked = map[string]bool{}
@@ -455,6 +483,8 @@ func (m *model) pickWorker() {
 
 func (m *model) files() {
 	m.page = "files"
+	m.choices = m.work.choices()
+	m.toggled = false
 	m.index = 0
 	m.filter = ""
 	m.notice = ""
@@ -493,7 +523,10 @@ func (m *model) command(text string) tea.Cmd {
 					m.index = i
 				}
 			}
-		case "/files", "/path":
+		case "/files", "/path", "/folder":
+			if name == "/folder" && arg == "" {
+				arg = "."
+			}
 			if arg == "" {
 				m.files()
 				break
@@ -503,11 +536,20 @@ func (m *model) command(text string) tea.Cmd {
 				m.add("Error", e.Error())
 				break
 			}
-			m.clearContext()
+			if !slices.Equal(m.paths, paths) {
+				m.clearContext()
+			}
 			m.paths = paths
 			m.chat()
 		case "/status":
 			m.add("Pool", m.worker+" · "+m.provider+" · "+m.state()+"\n"+strings.Join(m.paths, "\n"))
+		case "/discard":
+			if m.applied {
+				m.add("Pool", "Use /undo to reverse applied edits.")
+			} else {
+				m.patch = nil
+				m.add("Pool", "Pending proposals discarded.")
+			}
 		case "/diff", "/apply", "/undo":
 			if m.patch == nil {
 				m.add("Pool", "No patch in this session.")
@@ -547,9 +589,12 @@ func (m *model) ask(question string) tea.Cmd {
 		return nil
 	}
 	m.question = question
-	m.confirm = "send"
-	m.reflow()
-	return nil
+	m.phase = "checking files"
+	m.start = time.Now()
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancel = cancel
+	w, paths, provider, mode := m.work, m.paths, m.provider, m.mode
+	return func() tea.Msg { return w.prepare(ctx, paths, provider, mode) }
 }
 
 func receive(events <-chan tea.Msg) tea.Cmd { return func() tea.Msg { return <-events } }
@@ -564,34 +609,33 @@ func (m *model) send() tea.Cmd {
 	events := make(chan tea.Msg, 8)
 	m.events = events
 	t := api.Task{Repo: "orders-api", Commit: m.work.head, Paths: m.paths, Worker: m.worker, Mode: m.mode, Provider: m.provider, Prompt: prompt(m.history, m.question), Timeout: m.timeout}
-	c, w := m.client, m.work
+	c, w, batches := m.client, m.work, m.plan.batches
 	return tea.Batch(animate(), func() tea.Msg {
 		go func() {
-			out := runTurn(ctx, c, w, t, func(p progress) {
+			events <- runPlan(ctx, c, w, t, batches, func(msg tea.Msg) {
 				select {
-				case events <- p:
+				case events <- msg:
 				case <-ctx.Done():
 				}
 			})
-			events <- out
 		}()
 		return <-events
 	})
 }
 
 func (m *model) edit(undo bool) {
-	result, e := m.work.edit(m.ctx, *m.patch, undo)
+	result, e := m.work.edit(m.ctx, m.patch, undo)
 	m.chat()
 	if e != nil {
 		m.add("Error", e.Error())
 		return
 	}
-	m.patch = &result
+	m.patch = result
 	m.applied = !undo
 	if undo {
-		m.add("Patch", "Restored "+result.path)
+		m.add("Patch", "Restored "+result.label())
 	} else {
-		m.add("Patch", "Applied to "+result.path+" · unstaged. /undo to restore it.")
+		m.add("Patch", "Applied to "+result.label()+" · unstaged. /undo to restore it.")
 	}
 }
 
