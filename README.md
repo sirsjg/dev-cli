@@ -48,6 +48,12 @@ dev agents code --worker bob --path internal/orders --mode patch
 
 **What gets sent.** The client includes up to six recent complete exchanges within the 16 KiB prompt limit. It keeps the conversation in memory and resets it when you switch worker, provider or files. The broker still retains individual job results. The worker receives the selected files from the approved commit. A live turn can consume subscription allowance or incur charges.
 
+**Check the project first.** Run `dev agents doctor` in the checkout before opening `dev agents code`. The broker serves one approved Git mirror. Picking a folder narrows the selection within that project. It does not register another repository. If the commit is missing, check the project and mirror freshness. A commit outside the approved main history must be on that history before it can be used. Rewording the prompt won’t change either result.
+
+The revision check sends only the commit ID. Older brokers may report that the check is unavailable. On the broker host only, you can put the absolute path of its approved mirror in `$POOL_HOME/$DEV_USER.mirror` for a local check with older brokers. The broker still validates every submission.
+
+Reviews use the selected text. Workers cannot run dependency scanners or query live vulnerability databases in this mode.
+
 **Workspace limits.** Use tracked files from a revision reachable on the broker's main branch. Select up to 2,000 supported files and 20 MiB per scan. Each live job accepts up to 64 KiB of source. A patch request must fit one job, so narrow the selection to a subfolder for large projects. The interface checks the patch against the same revision and refuses to overwrite new edits. After applying, undo before sending another turn or commit the change, update the broker's approved copy and reopen the interface. It does not execute shell commands or tests, stream individual model tokens or resume conversations after exit.
 
 ## Try a subscription-backed worker

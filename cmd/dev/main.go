@@ -156,6 +156,17 @@ func run(ctx context.Context, args []string) error {
 			}
 			if cmd == "doctor" {
 				fmt.Println("OK  Local broker and pool login ·", api.Owner())
+				if head, err := artifact.Git(ctx, ".", "rev-parse", "--verify", "HEAD"); err == nil {
+					checked, err := artifact.Preflight(ctx, c, head)
+					if err != nil {
+						return err
+					}
+					if checked {
+						fmt.Printf("OK  Approved revision · %.12s\n", head)
+					} else {
+						fmt.Println("Revision check unavailable on this broker")
+					}
+				}
 				if *profile != "fake" {
 					tool, e := runner.CheckLogin(ctx, *profile)
 					if e != nil {
@@ -273,6 +284,9 @@ func submit(ctx context.Context, c api.Client, args []string) error {
 	t.Commit, e = artifact.Git(ctx, ".", "rev-parse", "HEAD")
 	if e != nil || !artifact.Valid(t) {
 		return fmt.Errorf("invalid input · check --path, prompt, worker, timeout and provider")
+	}
+	if _, e = artifact.Preflight(ctx, c, t.Commit); e != nil {
+		return e
 	}
 	fmt.Printf("%s @ %.12s · %s %s · %s · %s\n", t.Repo, t.Commit, t.Provider, t.Mode, strings.Join(t.Paths, ", "), *d)
 	if !*yes {

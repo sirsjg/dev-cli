@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"devpool/internal/api"
+	"devpool/internal/artifact"
 	"errors"
 	"flag"
 	"fmt"
@@ -80,6 +81,9 @@ func Run(ctx context.Context, c api.Client, args []string) error {
 	w, e := openWorkspace(ctx, ".")
 	if e != nil {
 		return e
+	}
+	if _, e = artifact.Preflight(ctx, c, w.head); e != nil {
+		return fmt.Errorf("%s · %w", safe(w.root), e)
 	}
 	paths, e := w.resolve(scopes)
 	if e != nil {

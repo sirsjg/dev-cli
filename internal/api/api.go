@@ -27,6 +27,10 @@ func Hash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
 func Digest(v any) string { b, _ := json.Marshal(v); return Hash(b) }
 
+type Revision struct {
+	Commit string `json:"commit"`
+}
+
 type Task struct {
 	Repo     string   `json:"repo"`
 	Commit   string   `json:"commit"`
@@ -241,6 +245,10 @@ func (c Client) Call(ctx context.Context, method, path string, in, out any) erro
 		var e Error
 		if dec.Decode(&e) != nil {
 			return Check(false, 503, "Pool unreachable")
+		}
+		// Older brokers collapsed policy and revision failures into one error.
+		if t, ok := in.(Task); ok && e.Message == "invalid scope, unsafe content or unpublished commit on main" {
+			e.Message = fmt.Sprintf("broker rejected %.12s. Check the approved repository and main history, then the selected files. This broker cannot report the specific reason", t.Commit)
 		}
 		return &e
 	}

@@ -119,6 +119,20 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (any, error) {
 			roster = append(roster, s.workers[name].status(n))
 		}
 		return roster, nil
+	case "POST revisions/check":
+		var revision api.Revision
+		if e := decode(b, &revision); e != nil {
+			return nil, e
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		s.mu.Unlock()
+		e := artifact.CheckRevision(ctx, s.Repo, revision.Commit)
+		s.mu.Lock()
+		if "Bearer "+s.Tokens[owner] != auth {
+			return nil, api.Check(false, 401, "session ended")
+		}
+		return nil, e
 	case "POST jobs":
 		var t api.Task
 		if e := decode(b, &t); e != nil {

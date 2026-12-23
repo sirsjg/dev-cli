@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -160,6 +161,20 @@ func TestConcurrentAPI(t *testing.T) {
 	requester := api.Client{URL: server.URL, Token: "request", Key: "same"}
 	worker := api.Client{URL: server.URL, Token: "worker", Session: "session", Attempt: 1}
 	task := api.Task{Repo: "orders-api", Commit: git("rev-parse", "HEAD"), Paths: []string{"fixture"}, Mode: "patch", Provider: "fake", Prompt: "test", Timeout: 60}
+	if ok, err := artifact.Preflight(ctx, requester, task.Commit); !ok || err != nil {
+		t.Fatalf("approved revision: %v, %v", ok, err)
+	}
+	git("checkout", "-b", "side")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "side")
+	for rev, reason := range map[string]string{
+		"HEAD":                   "full Git commit ID",
+		strings.Repeat("0", 40):  "missing",
+		git("rev-parse", "HEAD"): "outside the approved main history",
+	} {
+		if ok, err := artifact.Preflight(ctx, requester, rev); ok || err == nil || !strings.Contains(err.Error(), reason) {
+			t.Fatalf("unexpected preflight for %s: %v, %v", rev, ok, err)
+		}
+	}
 	var wg sync.WaitGroup
 	jobs := make([]api.Job, 20)
 	for i := range jobs {
