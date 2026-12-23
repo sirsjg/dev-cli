@@ -228,3 +228,20 @@ func TestWorkerPickerInactiveProvider(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDraftReplacedByFinalAnswer(t *testing.T) {
+	w, _ := fixture(t)
+	m := newModel(t.Context(), api.Client{}, w, nil)
+	m.page = "chat"
+	m.provider = "claude"
+	m.cancel = func() {}
+	m.add("You", "hello")
+	m.Update(progress{ID: "job", State: "writing response", Draft: "unverified text"})
+	if !strings.Contains(m.view.View(), "unverified text") || len(m.history) != 0 {
+		t.Fatal(m.view.View())
+	}
+	m.Update(outcome{result: api.Result{Summary: "verified answer"}})
+	if strings.Contains(m.view.View(), "unverified text") || !strings.Contains(m.view.View(), "verified answer") || len(m.history) != 1 {
+		t.Fatal(m.view.View())
+	}
+}

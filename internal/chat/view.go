@@ -137,6 +137,9 @@ func (m *model) reflow() {
 			}
 			lines = append(lines, style.Render(l.label), l.text, "")
 		}
+		if m.draft != "" {
+			lines = append(lines, accent.Render(m.provider)+muted.Render("  ·  live draft"), m.draft+accent.Render("▏"), "")
+		}
 	}
 	m.view.SetContent(strings.Join(lines, "\n"))
 	if m.confirm == "send" {

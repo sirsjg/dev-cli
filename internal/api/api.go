@@ -118,6 +118,7 @@ type Event struct {
 }
 
 type Events struct {
+	Draft  string  `json:"draft,omitempty"`
 	Events []Event `json:"events"`
 	Cursor int     `json:"cursor"`
 	State  string  `json:"state"`

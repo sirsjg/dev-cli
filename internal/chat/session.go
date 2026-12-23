@@ -131,7 +131,7 @@ func prompt(history []exchange, question string) string {
 	return "Earlier conversation about this revision:\n" + prior + "\nCurrent request:\n" + question
 }
 
-type progress struct{ ID, State string }
+type progress struct{ ID, State, Draft string }
 type outcome struct {
 	previous string
 	job      api.Job
@@ -208,13 +208,18 @@ func runTurn(ctx context.Context, c api.Client, w workspace, t api.Task, notify 
 		}
 	}()
 	cursor := 0
+	lastDraft := ""
 	for {
 		var page api.Events
-		if out.err = c.Call(ctx, "GET", path+"/events?after="+strconv.Itoa(cursor), nil, &page); out.err != nil {
+		if out.err = c.Call(ctx, "GET", path+"/events?after="+strconv.Itoa(cursor)+"&preview=1", nil, &page); out.err != nil {
 			return
 		}
 		for _, event := range page.Events {
-			notify(progress{out.job.ID, event.Kind})
+			notify(progress{ID: out.job.ID, State: event.Kind})
+		}
+		if page.State == "running" && page.Draft != lastDraft && runner.ValidDraft(page.Draft) {
+			lastDraft = page.Draft
+			notify(progress{ID: out.job.ID, State: "writing response", Draft: lastDraft})
 		}
 		cursor = page.Cursor
 		switch page.State {

@@ -55,6 +55,7 @@ type model struct {
 	applied                      bool
 	events                       chan tea.Msg
 	cancel                       context.CancelFunc
+	draft                        string
 	phase, job                   string
 	start                        time.Time
 	notice                       string
@@ -227,16 +228,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.confirm = "send"
 		m.reflow()
 	case partial:
+		m.draft = ""
 		m.add(m.provider, fmt.Sprintf("Part %d of %d\n%s", x.index, x.total, strings.TrimSpace(x.out.result.Summary)))
 		m.add("Job", x.out.job.ID)
 		return m, receive(m.events)
 	case progress:
 		if m.phase != "cancelling" {
 			m.phase = safe(x.State)
+			if x.Draft != "" {
+				follow, offset := m.view.AtBottom(), m.view.YOffset()
+				m.draft = safe(x.Draft)
+				m.reflow()
+				if !follow {
+					m.view.SetYOffset(offset)
+				}
+			}
 		}
 		m.job = x.ID
 		return m, receive(m.events)
 	case outcome:
+		m.draft = ""
 		m.cancel()
 		m.cancel = nil
 		m.events = nil

@@ -220,7 +220,21 @@ func TestConcurrentAPI(t *testing.T) {
 		t.Fatal("expected exactly one lease")
 	}
 	expect(worker.Call(ctx, "GET", path+"input", nil, nil), 409)
+	expect(worker.Call(ctx, "POST", path+"preview", "before lease", nil), 409)
 	worker.Lease = leases[0].Token + leases[1].Token
+	expect(worker.Call(ctx, "POST", path+"preview", "password=test", nil), 400)
+	if err := worker.Call(ctx, "POST", path+"preview", "Draft text", nil); err != nil {
+		t.Fatal(err)
+	}
+	var live api.Events
+	expect(worker.Call(ctx, "GET", path+"events?preview=1", nil, &live), 404)
+	if err := requester.Call(ctx, "GET", path+"events?preview=1", nil, &live); err != nil || live.Draft != "Draft text" {
+		t.Fatal(err, live)
+	}
+	var logs api.Events
+	if err := requester.Call(ctx, "GET", path+"events", nil, &logs); err != nil || logs.Draft != "" {
+		t.Fatal(err, logs)
+	}
 	var input api.Input
 	if e := worker.Call(ctx, "GET", path+"input", nil, &input); e != nil {
 		t.Fatal(e)
@@ -245,7 +259,7 @@ func TestConcurrentAPI(t *testing.T) {
 	wg.Wait()
 	expect(worker.Call(ctx, "GET", path+"result", nil, nil), 404)
 	var page api.Events
-	if e = requester.Call(ctx, "GET", path+"events", nil, &page); e != nil || page.State != "succeeded" || page.Cursor != 4 {
+	if e = requester.Call(ctx, "GET", path+"events?preview=1", nil, &page); e != nil || page.Draft != "" || page.State != "succeeded" || page.Cursor != 4 {
 		t.Fatal(e, page)
 	}
 }

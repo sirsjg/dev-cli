@@ -24,6 +24,7 @@ type worker struct {
 
 type job struct {
 	api.Job
+	draft                            string
 	requester, key, hash, lease, sid string
 	input                            api.Input
 	result                           api.Result
@@ -122,6 +123,7 @@ func (p *Pool) finish(j *job, n time.Time, state string) {
 		w.active = nil
 		w.idle = n
 	}
+	j.draft = ""
 	j.state(n, state)
 	if state == "queued" {
 		j.Worker = ""

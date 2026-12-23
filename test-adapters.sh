@@ -30,6 +30,8 @@ JSON
  ;;
  --safe-mode)
  cat <<'JSON'
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"StructuredOutput"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"summary\":\"Completed fix"}}}
 {"type":"result","subtype":"success","is_error":false,"structured_output":{"summary":"Completed fixture.","path":"internal/orders/fixture.txt","old":"TODO handle empty orders\n","new":"DONE handle empty orders\n"},"usage":{"input_tokens":12,"output_tokens":5}}
 JSON
  ;;

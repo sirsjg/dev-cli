@@ -178,7 +178,16 @@ func execute(parent context.Context, c api.Client, o api.Offer, delay time.Durat
 			r, e := Fake(input, o.Attempt)
 			ready <- outcome{r, e}
 		} else {
-			r, e := invoke(ctx, input, o.Attempt)
+			// A missing preview route on an older broker must not fail a job.
+			enabled := true
+			r, e := invoke(ctx, input, o.Attempt, func(draft string) {
+				if !enabled {
+					return
+				}
+				send, done := context.WithTimeout(ctx, 750*time.Millisecond)
+				defer done()
+				enabled = c.Call(send, "POST", path+"preview", draft, nil) == nil
+			})
 			ready <- outcome{r, e}
 		}
 	}()

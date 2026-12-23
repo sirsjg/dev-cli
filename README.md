@@ -46,6 +46,10 @@ dev agents code --worker bob --path internal/orders --mode patch
 
 **Editing several files.** Keep the same folder selected. Ask for one file change per patch turn and press Esc after each preview to keep it pending. Each turn reads the original commit. A new proposal for the same path replaces its previous proposal. Use `/diff` to inspect the combined patch, then `/apply` to apply it together. The combined limit is 50 paths and 1 MiB of diff. Changing the selected paths or worker clears pending proposals. Undo checks every edited file first.
 
+**Live drafts.** During a job, `dev agents code` displays a temporary draft when the worker receives structured summary text. Claude can send partial words and sentences. The Codex adapter waits for a completed message, which can arrive at the same time as the final result. If no draft arrives, the status line continues to show progress. Scroll up to pause automatic scrolling.
+
+Drafts are unverified. Only the requesting client can retrieve the latest preview (up to 16 KiB). It is cleared when the job ends and stays out of job logs, conversation history and patch application. Only the verified result is used for follow-up turns. Update the client, broker and worker to enable previews.
+
 **What gets sent.** The client includes up to six recent complete exchanges within the 16 KiB prompt limit. It keeps the conversation in memory and resets it when you switch worker, provider or files. The broker still retains individual job results. The worker receives the selected files from the approved commit. A live turn can consume subscription allowance or incur charges.
 
 **Use another project on the broker host.** Open a clean Git checkout and run `dev agents code`. If the commit is missing from the default mirror, the updated client asks before registering the local checkout. Check the displayed path. Press Enter to decline or type `y` to approve. The local commit must be reachable from that checkout’s `main`. Approval applies to the entire checkout, including future commits on main. Selecting a folder limits the individual job.

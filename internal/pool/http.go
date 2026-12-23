@@ -279,7 +279,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (any, error) {
 			return j.Job, nil
 		case "GET events":
 			after, _ := strconv.Atoi(r.URL.Query().Get("after"))
-			return api.Events{State: j.State, Cursor: len(j.events), Events: j.events[min(len(j.events), max(0, after)):]}, nil
+			draft := ""
+			if r.URL.Query().Get("preview") == "1" {
+				draft = j.draft
+			}
+			return api.Events{Draft: draft, State: j.State, Cursor: len(j.events), Events: j.events[min(len(j.events), max(0, after)):]}, nil
 		case "GET result":
 			if j.Digest == "" {
 				return nil, api.Check(false, 409, "result unavailable")
@@ -308,6 +312,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (any, error) {
 		return j.expires, nil
 	case "POST fail":
 		s.finish(j, n, "failed")
+		return nil, nil
+	case "POST preview":
+		var draft string
+		if decode(b, &draft) != nil || !runner.ValidDraft(draft) {
+			return nil, api.Check(false, 400, "invalid draft")
+		}
+		j.draft = draft
 		return nil, nil
 	case "POST events":
 		var kind string
