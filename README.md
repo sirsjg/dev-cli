@@ -20,7 +20,7 @@ dev agents code
 
 1. **Pick a worker.** Use the arrow keys and Enter. The roster refreshes every five seconds. The selected worker determines the provider. You can change workers mid-session.
 2. **Pick a folder or files.** Press Enter on **Current folder** to include tracked files recursively, or choose a subfolder. Use Space to mark several items or unmark a child, then Enter to accept the selection. Type to filter the list. Selecting a folder includes its descendants even when the filter hides them. Ctrl+U clears the filter and marks.
-3. **Ask a question.** Press Enter to preview the request, then Y to submit or Esc to edit it. Use PgUp and PgDn to scroll. Esc or Ctrl+C during a job requests cancellation. You see job progress followed by the full response.
+3. **Ask a question.** Press Enter to preview the request, then Y to submit or Esc to edit it. Scroll with the trackpad, mouse wheel, ↑ / ↓ or PgUp / PgDn. On a Mac, Fn+↑ and Fn+↓ page through the output. With an empty prompt, Fn+← jumps to the top and Fn+→ returns to the latest output (Home / End on a full keyboard). Esc or Ctrl+C during a job requests cancellation. You see job progress followed by the full response.
 4. **Propose an edit.** Press Tab to switch from Review to Patch. Inspect the diff and press A, then Y to apply locally, or Esc to return to chat. Changes stay unstaged. Use `/undo` and confirm to reverse an unchanged edit within the same session.
 
 | Command | Action |

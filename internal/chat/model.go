@@ -163,12 +163,18 @@ func newModel(ctx context.Context, c api.Client, w workspace, rows []api.Status)
 }
 
 func (m *model) resize(w, h int) {
+	follow, offset := m.view.AtBottom(), m.view.YOffset()
 	m.width = w
 	m.height = h
 	m.input.SetWidth(max(8, w-9))
 	m.view.SetWidth(max(8, w-4))
 	m.view.SetHeight(max(2, h-10))
 	m.reflow()
+	if !follow {
+		m.view.SetYOffset(offset)
+	} else if m.page == "chat" && m.confirm == "" {
+		m.view.GotoBottom()
+	}
 }
 
 func (m *model) Init() tea.Cmd { return tea.Batch(m.input.Focus(), refreshLater()) }
@@ -236,12 +242,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.phase != "cancelling" {
 			m.phase = safe(x.State)
 			if x.Draft != "" {
-				follow, offset := m.view.AtBottom(), m.view.YOffset()
 				m.draft = safe(x.Draft)
 				m.reflow()
-				if !follow {
-					m.view.SetYOffset(offset)
-				}
 			}
 		}
 		m.job = x.ID
@@ -249,7 +251,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case outcome:
 		m.draft = ""
 		m.cancel()
-		m.cancel = nil
 		m.events = nil
 		if x.err != nil {
 			if x.job.ID != "" {
@@ -284,10 +285,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.patch = patch
 					m.applied = false
 					m.add("Patch", patch.label()+"  ·  Tests not run. /diff to inspect, /apply to review and apply.")
-					m.openDiff()
+					if m.view.AtBottom() {
+						m.openDiff()
+					}
 				}
 			}
 		}
+		m.cancel = nil
 		m.phase = ""
 		m.job = ""
 		return m, func() tea.Msg { rows, e := roster(m.ctx, m.client); return immediateRoster{rows, e} }
@@ -326,6 +330,22 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.choose(k)
 	}
 	switch key {
+	case "up":
+		m.view.ScrollUp(1)
+		return nil
+	case "down":
+		m.view.ScrollDown(1)
+		return nil
+	case "home", "end":
+		// Keep line editing shortcuts while the user is typing.
+		if m.page != "chat" || m.confirm != "" || m.cancel != nil || m.input.Value() == "" {
+			if key == "home" {
+				m.view.GotoTop()
+			} else {
+				m.view.GotoBottom()
+			}
+			return nil
+		}
 	case "pgup":
 		m.view.HalfPageUp()
 		return nil
@@ -361,10 +381,6 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		switch key {
 		case "esc", "enter", "q":
 			m.chat()
-		case "up":
-			m.view.ScrollUp(1)
-		case "down":
-			m.view.ScrollDown(1)
 		case "/":
 			m.chat()
 			m.input.SetValue("/")

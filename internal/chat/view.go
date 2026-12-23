@@ -22,7 +22,8 @@ const helpText = `/workers   Pick a sharing worker or switch providers
 /clear     Forget the conversation and pending patch
 /exit      Leave this session
 
-Tab changes mode. Esc cancels active work. PgUp and PgDn scroll.
+Tab changes mode. Esc cancels active work. Scroll with ↑ ↓, PgUp / PgDn or the trackpad. With an empty prompt,
+Home / End jump to the top / bottom (Fn+← / Fn+→ on Mac).
 A large review may use several jobs. Switching files or workers clears context.`
 
 func color(hex string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(hex)) }
@@ -141,9 +142,14 @@ func (m *model) reflow() {
 			lines = append(lines, accent.Render(m.provider)+muted.Render("  ·  live draft"), m.draft+accent.Render("▏"), "")
 		}
 	}
+	// Keep the reader's position across drafts, batch boundaries and final output.
+	hold := m.page == "chat" && m.cancel != nil && !m.view.AtBottom()
+	offset := m.view.YOffset()
 	m.view.SetContent(strings.Join(lines, "\n"))
 	if m.confirm == "send" {
 		m.view.GotoTop()
+	} else if hold {
+		m.view.SetYOffset(offset)
 	} else {
 		m.view.GotoBottom()
 	}
@@ -271,7 +277,7 @@ func (m *model) footer() (info, entry, hint string) {
 			info = m.patch.label() + " pending  ·  " + info
 		}
 		entry = m.input.View()
-		hint = "Enter  Preview    Tab  Mode    /files    /workers    /help    /exit"
+		hint = "↑ ↓  Scroll    Enter  Preview    Tab  Mode    /files    /workers    /help    /exit"
 		if m.page == "diff" {
 			entry = accent.Render("a  Apply patch") + "    " + muted.Render("Esc  Keep pending and return to chat")
 			if m.applied {
@@ -282,7 +288,7 @@ func (m *model) footer() (info, entry, hint string) {
 		if m.cancel != nil {
 			entry = accent.Render("Working") + "    " + m.job
 			info = fmt.Sprintf("%s  ·  %s", m.phase, time.Since(m.start).Round(time.Second))
-			hint = "Esc or Ctrl+C  Cancel job    PgUp / PgDn  Scroll"
+			hint = "↑ ↓  Scroll    PgUp / PgDn  Page    Esc or Ctrl+C  Cancel job"
 		}
 		if m.confirm != "" {
 			hint = "Y  Confirm    N or Esc  Go back"
@@ -299,6 +305,16 @@ func (m *model) footer() (info, entry, hint string) {
 			case "undo":
 				entry = warning.Render("Reverse edits to " + m.patch.label() + "?")
 			}
+		}
+	}
+	if m.page == "chat" && m.confirm == "" && !m.view.AtBottom() {
+		jump := "End / Fn+→  Latest"
+		if m.input.Value() != "" && m.cancel == nil {
+			jump = "PgDn  Down"
+		}
+		hint = fmt.Sprintf("%.0f%%   %s    ↑ ↓  Scroll", 100*m.view.ScrollPercent(), jump)
+		if m.cancel != nil {
+			hint += "    Esc  Cancel job"
 		}
 	}
 	if m.notice != "" {
@@ -350,5 +366,8 @@ func (m *model) View() tea.View {
 	}
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
+	if m.page == "chat" || m.page == "diff" {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	return v
 }

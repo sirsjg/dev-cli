@@ -245,3 +245,64 @@ func TestDraftReplacedByFinalAnswer(t *testing.T) {
 		t.Fatal(m.view.View())
 	}
 }
+
+func TestOutputScrolling(t *testing.T) {
+	w, _ := fixture(t)
+	m := newModel(t.Context(), api.Client{}, w, nil)
+	m.page = "chat"
+	m.provider = "claude"
+	m.add("You", "hello")
+	m.cancel = func() {}
+	lines := strings.Repeat("sample line\n", 60)
+	m.Update(progress{Draft: lines})
+	if m.View().MouseMode != tea.MouseModeCellMotion || !m.view.AtBottom() {
+		t.Fatal("mouse capture or following disabled")
+	}
+	press := func(code rune) { m.Update(tea.KeyPressMsg{Code: code}) }
+	bottom := m.view.YOffset()
+	press(tea.KeyUp)
+	if m.view.YOffset() != bottom-1 {
+		t.Fatal("up")
+	}
+	press(tea.KeyDown)
+	if !m.view.AtBottom() {
+		t.Fatal("down")
+	}
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	if m.view.AtBottom() {
+		t.Fatal("wheel up")
+	}
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if !m.view.AtBottom() {
+		t.Fatal("wheel down")
+	}
+	press(tea.KeyPgUp)
+	offset := m.view.YOffset()
+	if offset <= 0 || offset >= bottom {
+		t.Fatal("page up")
+	}
+	m.Update(progress{Draft: lines + "more lines\nmore lines"})
+	m.Update(partial{index: 1, total: 2, out: outcome{result: api.Result{Summary: lines}}})
+	m.Update(outcome{result: api.Result{Summary: lines}})
+	if m.view.YOffset() != offset {
+		t.Fatalf("reading position changed from %d to %d", offset, m.view.YOffset())
+	}
+	press(tea.KeyHome)
+	if !m.view.AtTop() {
+		t.Fatal("home")
+	}
+	press(tea.KeyPgDown)
+	if m.view.AtTop() {
+		t.Fatal("page down")
+	}
+	press(tea.KeyEnd)
+	if !m.view.AtBottom() {
+		t.Fatal("end")
+	}
+	m.input.Focus()
+	m.input.SetValue("keep this")
+	press(tea.KeyHome)
+	if !m.view.AtBottom() || m.input.Position() != 0 {
+		t.Fatal("home while typing")
+	}
+}
