@@ -28,7 +28,10 @@ type rosterMsg struct {
 type refresh struct{}
 type immediateRoster rosterMsg
 type pulse struct{}
-type line struct{ label, text string }
+type line struct {
+	label, text string
+	rendered    renderedReply
+}
 
 type model struct {
 	ctx                          context.Context

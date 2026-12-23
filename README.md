@@ -46,6 +46,8 @@ dev agents code --worker bob --path internal/orders --mode patch
 
 **Editing several files.** Keep the same folder selected. Ask for one file change per patch turn and press Esc after each preview to keep it pending. Each turn reads the original commit. A new proposal for the same path replaces its previous proposal. Use `/diff` to inspect the combined patch, then `/apply` to apply it together. The combined limit is 50 paths and 1 MiB of diff. Changing the selected paths or worker clears pending proposals. Undo checks every edited file first.
 
+**Reading replies.** Claude and Codex replies use terminal Markdown formatting for headings, emphasis, lists, tables and syntax-highlighted code blocks. Resizing the terminal rewraps the output. Formatting only affects the display. The conversation keeps the original text and the diff viewer shows literal patch lines.
+
 **Live drafts.** During a job, `dev agents code` displays a temporary draft when the worker receives structured summary text. Claude can send partial words and sentences. The Codex adapter waits for a completed message, which can arrive at the same time as the final result. If no draft arrives, the status line continues to show progress. Scroll up to pause automatic scrolling.
 
 Drafts are unverified. Only the requesting client can retrieve the latest preview (up to 16 KiB). It is cleared when the job ends and stays out of job logs, conversation history and patch application. Only the verified result is used for follow-up turns. Update the client, broker and worker to enable previews.
@@ -142,7 +144,7 @@ Review returns a summary. Patch accepts one exact replacement of a unique newlin
 
 ## Try it offline
 
-Use Go 1.25+, Git, Make and a POSIX shell on macOS or Linux. The first build fetches the pinned Go dependencies for Bubble Tea and Lip Gloss.
+Use Go 1.25.8+, Git, Make and a POSIX shell on macOS or Linux. The first build fetches the pinned Go dependencies for Bubble Tea, Lip Gloss and Glamour.
 
 ```sh
 make demo

@@ -22,8 +22,9 @@ const helpText = `/workers   Pick a sharing worker or switch providers
 /clear     Forget the conversation and pending patch
 /exit      Leave this session
 
-Tab changes mode. Esc cancels active work. Scroll with ↑ ↓, PgUp / PgDn or the trackpad. With an empty prompt,
-Home / End jump to the top / bottom (Fn+← / Fn+→ on Mac).
+Tab changes mode. Esc cancels active work.
+Scroll with ↑ ↓, PgUp / PgDn or the trackpad.
+Empty prompt · Home / End jump to top / bottom (Fn+← / Fn+→ on Mac).
 A large review may use several jobs. Switching files or workers clears context.`
 
 func color(hex string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(hex)) }
@@ -48,7 +49,7 @@ func fileCount(n int) string {
 }
 
 func (m *model) add(label, text string) {
-	m.transcript = append(m.transcript, line{safe(label), safe(text)})
+	m.transcript = append(m.transcript, line{label: safe(label), text: safe(text)})
 	if len(m.transcript) > 80 {
 		m.transcript = m.transcript[len(m.transcript)-80:]
 	}
@@ -120,7 +121,8 @@ func (m *model) reflow() {
 				lines = append(lines, warning.Render("Demo worker · review counts TODOs and patch replaces the first TODO."))
 			}
 		}
-		for _, l := range m.transcript {
+		for i := range m.transcript {
+			l := &m.transcript[i]
 			if l.label == "Job" {
 				lines = append(lines, muted.Render(l.text), "")
 				continue
@@ -136,10 +138,10 @@ func (m *model) reflow() {
 			case "Patch":
 				style = warning
 			}
-			lines = append(lines, style.Render(l.label), l.text, "")
+			lines = append(lines, style.Render(l.label), l.body(m.view.Width()), "")
 		}
 		if m.draft != "" {
-			lines = append(lines, accent.Render(m.provider)+muted.Render("  ·  live draft"), m.draft+accent.Render("▏"), "")
+			lines = append(lines, accent.Render(m.provider)+muted.Render("  ·  live draft"), markdown(m.draft, m.view.Width())+accent.Render("▏"), "")
 		}
 	}
 	// Keep the reader's position across drafts, batch boundaries and final output.
@@ -277,7 +279,7 @@ func (m *model) footer() (info, entry, hint string) {
 			info = m.patch.label() + " pending  ·  " + info
 		}
 		entry = m.input.View()
-		hint = "↑ ↓  Scroll    Enter  Preview    Tab  Mode    /files    /workers    /help    /exit"
+		hint = "↑ ↓ Scroll   Enter Preview   Tab Mode   /files   /workers   /help   /exit"
 		if m.page == "diff" {
 			entry = accent.Render("a  Apply patch") + "    " + muted.Render("Esc  Keep pending and return to chat")
 			if m.applied {
