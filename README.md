@@ -1,6 +1,8 @@
 # Developer Agent Pool
 
-Use Claude Code or Codex on another computer to review files or propose a patch. Your **laptop** hosts the project and runs the broker. Your **desktop** runs the agent using its own login. You review and apply changes on the laptop.
+Use Claude Code or Codex running on another computer to work on your local projects. Write code, build features, fix bugs, refactor and review entire repositories using the other computer’s available AI coding allowance. Review and apply changes directly from your terminal without sharing provider credentials.
+
+Your **laptop** hosts the project and runs the broker. Your **desktop** runs the agent using its own login. Each patch request can edit one existing file.
 
 Use this prototype on trusted computers with non-sensitive code. The worker and provider receive your prompt and selected file contents. Jobs can consume the desktop’s subscription allowance or incur charges.
 
